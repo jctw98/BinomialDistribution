@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Binomial Distribution Applet</title>
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background-color: #f4f4f9;
+        }
+        h1 {
+            color: #333;
+        }
+        #controls {
+            background-color: #ffffff;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+            margin-bottom: 20px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        .slider-group {
+            display: flex;
+            flex-direction: column;
+        }
+        .slider-group label {
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        .slider-group input[type="range"] {
+            width: 100%;
+            margin-top: 5px;
+        }
+        #chart-container {
+            background-color: #ffffff;
+            padding: 10px;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+        }
+        .value-display {
+            font-weight: normal;
+            color: #007bff;
+        }
+        #normal-checkbox-group {
+            grid-column: 1 / -1; /* Span across both columns */
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>📊 Binomial Distribution & Normal Approximation</h1>
+
+    <div id="controls">
+        <div class="slider-group">
+            <label for="n-slider">Number of Trials (<i>n</i>): <span id="n-value" class="value-display">20</span></label>
+            <input type="range" id="n-slider" min="2" max="100" step="1" value="20" oninput="updateChart()">
+        </div>
+        
+        <div class="slider-group">
+            <label for="p-slider">Probability of Success (<i>p</i>): <span id="p-value" class="value-display">0.50</span></label>
+            <input type="range" id="p-slider" min="0" max="1" step="0.01" value="0.5" oninput="updateChart()">
+        </div>
+        
+        <div id="normal-checkbox-group">
+            <label>
+                <input type="checkbox" id="normal-checkbox" onchange="updateChart()" checked>
+                Show Normal Approximation
+            </label>
+        </div>
+    </div>
+    
+    <div id="chart-container">
+        <div id="binomialChart"></div>
+    </div>
+
+    <script>
+        // Initial parameters
+        let n = 20;
+        let p = 0.5;
+
+        /**
+         * Calculates the binomial probability P(X=k).
+         * Uses log-combination for better stability.
+         */
+        function binomialPMF(n, k, p) {
+            // Handle edge cases for p=0 or p=1
+            if (p === 0) return k === 0 ? 1 : 0;
+            if (p === 1) return k === n ? 1 : 0;
+            
+            // Log-Combination for C(n, k)
+            let log_nCk = 0;
+            for (let i = 1; i <= k; i++) {
+                log_nCk += Math.log(n - i + 1) - Math.log(i);
+            }
+            
+            // Log of the full PMF formula: log(nCk * p^k * (1-p)^(n-k))
+            let log_pmf = log_nCk + k * Math.log(p) + (n - k) * Math.log(1 - p);
+            
+            return Math.exp(log_pmf);
+        }
+
+        /**
+         * Calculates the Normal Probability Density Function (PDF) value at x.
+         */
+        function normalPDF(x, mu, sigma) {
+            if (sigma <= 0) return 0;
+            const A = 1 / (sigma * Math.sqrt(2 * Math.PI));
+            const exponent = -0.5 * Math.pow((x - mu) / sigma, 2);
+            return A * Math.exp(exponent);
+        }
+
+        /**
+         * Generates the Plotly data object for the Binomial Histogram and Normal Curve.
+         */
+        function generatePlotData(n, p, showNormal) {
+            const k_values = Array.from({ length: n + 1 }, (_, i) => i);
+            const probabilities = k_values.map(k => binomialPMF(n, k, p));
+
+            const data = [];
+
+            // 1. Binomial Distribution (Histogram) - Bars are flush with black separators
+            data.push({
+                x: k_values,
+                y: probabilities,
+                type: 'bar',
+                name: 'Binomial PMF',
+                marker: { 
+                    color: 'rgba(58, 131, 245, 0.7)', // Blue bars
+                    line: {
+                        color: 'black', // Black line for separation
+                        width: 1.0      // Thickness of the line
+                    }
+                } 
+            });
+            
+            if (showNormal) {
+                // 2. Normal Approximation Curve
+                const mu = n * p;
+                const sigma = Math.sqrt(n * p * (1 - p));
+
+                // Create a finer set of x-values for a smooth curve
+                const x_min = Math.max(0, mu - 4 * sigma);
+                const x_max = Math.min(n, mu + 4 * sigma);
+                const num_points = 200;
+                
+                const x_normal = [];
+                const y_normal = [];
+                
+                for (let i = 0; i <= num_points; i++) {
+                    let x = x_min + (i / num_points) * (x_max - x_min);
+                    let y = normalPDF(x, mu, sigma);
+                    x_normal.push(x);
+                    y_normal.push(y);
+                }
+
+                data.push({
+                    x: x_normal,
+                    y: y_normal,
+                    type: 'scatter',
+                    mode: 'lines',
+                    // The chart title text still uses standard notation for mathematical clarity
+                    name: `Normal Approx (μ=${mu.toFixed(2)}, σ=${sigma.toFixed(2)})`,
+                    line: { color: 'red', width: 3 }
+                });
+            }
+
+            return data;
+        }
+
+        /**
+         * Main function to update the chart based on slider and checkbox inputs.
+         */
+        function updateChart() {
+            // Get current values from sliders and checkbox
+            n = parseInt(document.getElementById('n-slider').value);
+            p = parseFloat(document.getElementById('p-slider').value);
+            const showNormal = document.getElementById('normal-checkbox').checked;
+
+            // Update display values
+            document.getElementById('n-value').textContent = n;
+            document.getElementById('p-value').textContent = p.toFixed(2);
+            
+            // Recalculate data
+            const plotData = generatePlotData(n, p, showNormal);
+            
+            // Define layout
+            const layout = {
+                // FIXED: Chart title now uses <i>n</i> and <i>p</i> in the title
+                title: `Binomial Distribution (<i>n</i>=${n}, <i>p</i>=${p.toFixed(2)})`,
+                xaxis: {
+                    title: 'Number of Successes (k)',
+                    range: [-0.5, n + 0.5], 
+                    tickvals: Array.from({ length: n + 1 }, (_, i) => i),
+                    ticktext: Array.from({ length: n + 1 }, (_, i) => i.toString()),
+                    autorange: false
+                },
+                yaxis: {
+                    title: 'Probability P(X=k) / Density f(x)',
+                    rangemode: 'tozero',
+                },
+                legend: {
+                    x: 1,
+                    xanchor: 'right',
+                    y: 1
+                },
+                barmode: 'overlay', 
+                bargap: 0 
+            };
+
+            // Re-render the plot
+            Plotly.react('binomialChart', plotData, layout);
+        }
+
+        // Initialize the chart on page load
+        document.addEventListener('DOMContentLoaded', () => {
+            updateChart();
+        });
+    </script>
+
+</body>
+</html>
